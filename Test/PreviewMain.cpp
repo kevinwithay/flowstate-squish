@@ -48,6 +48,50 @@ int main (int argc, char** argv)
         processor.processBlock (buffer, midi);
     }
 
+    // --- every model has to do something and stay finite ---------------------
+    bool modelsOk = true;
+    {
+        const char* names[] = { "76", "2A", "STRESS" };
+        for (int m = 0; m < 3; ++m)
+        {
+            setParam ("model", (float) m);
+            processor.prepareToPlay (48000.0, 256);   // clears engine state
+
+            float peak = 0.0f;
+            bool finite = true;
+
+            for (int b = 0; b < 80; ++b)
+            {
+                buffer.clear();
+                for (int i = 0; i < buffer.getNumSamples(); ++i)
+                {
+                    const float v = 0.28f * std::sin (2.0 * juce::MathConstants<double>::pi
+                                                      * (110.0 + 330.0 * m) * (double) (i + b * 256) / 48000.0);
+                    buffer.setSample (0, i, v);
+                    buffer.setSample (1, i, v);
+                }
+                juce::MidiBuffer midi;
+                processor.processBlock (buffer, midi);
+
+                for (int c = 0; c < 2; ++c)
+                    for (int i = 0; i < buffer.getNumSamples(); ++i)
+                    {
+                        const float v = buffer.getSample (c, i);
+                        if (! std::isfinite (v)) finite = false;
+                        peak = juce::jmax (peak, std::abs (v));
+                    }
+            }
+
+            const float gr = processor.grDisplayDb.load();
+            std::cout << "  model " << names[m] << (finite ? "" : " NOT FINITE")
+                      << "  gr " << gr << " dB  peak " << peak << std::endl;
+
+            if (! finite || gr < 0.5f || peak <= 0.001f || peak > 4.0f)
+                modelsOk = false;
+        }
+        setParam ("model", 2.0f);
+    }
+
     bool bad = false;
     double gr = (double) processor.grDisplayDb.load();
     double outRms = 0.0;
@@ -90,7 +134,7 @@ int main (int argc, char** argv)
         std::cout << "UI preview      : " << outPng.getFullPathName() << std::endl;
     }
 
-    std::cout << (bad || ! grOk || ! outOk ? "RESULT: FAIL" : "RESULT: PASS") << std::endl;
+    std::cout << (bad || ! grOk || ! outOk || ! modelsOk ? "RESULT: FAIL" : "RESULT: PASS") << std::endl;
 
     processor.releaseResources();
     return (bad || ! grOk || ! outOk) ? 1 : 0;

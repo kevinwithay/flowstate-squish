@@ -51,7 +51,7 @@ public:
         if (numSamples <= 0 || ch <= 0)
             return;
 
-        const float drive   = std::pow (10.0f, juce::jlimit (0.0f, 100.0f, p.peakReduction) * 0.003f);
+        const float drive   = std::pow (10.0f, juce::jlimit (0.0f, 100.0f, p.peakReduction) * 0.03f);  // up to +30 dB
         const float makeup  = std::pow (10.0f, p.gainDb * 0.05f);
         const float mix     = juce::jlimit (0.0f, 1.0f, p.mix);
         const float hf      = juce::jlimit (0.0f, 1.0f, p.hfEmphasis * 0.01f);

@@ -31,7 +31,7 @@ namespace
     static const PresetDef kPresets[] = {
         { "Default (4:1 Workhorse)",     5.0f, 5.0f, 5.0f, 5.0f, 100.0f, 3, false, false, true, false, 0, false },
         { "Drum Smash (4:1 Punch)",      7.5f, 4.2f, 3.0f, 2.5f, 100.0f, 3, true,  false, true, false, 2, false },
-        { "Vocal Opto (10:1 LA-2A)",     6.2f, 5.0f, 10.0f, 0.0f, 100.0f, 5, true,  true,  true, true,  1, true  },
+        { "Vocal Opto (10:1 Smooth)",    6.2f, 5.0f, 10.0f, 0.0f, 100.0f, 5, true,  true,  true, true,  1, true  },
         { "Mix Bus Glue (2:1 Gentle)",   4.8f, 5.2f, 8.0f, 6.0f, 80.0f,  1, true,  false, true, false, 1, false },
         { "Room Mic Nuker (NUKE Smash)", 8.5f, 3.5f, 2.0f, 1.5f, 100.0f, 7, true,  false, true, true,  2, false },
         { "Bass Tamer (6:1 Heavy)",      7.0f, 4.5f, 4.0f, 4.5f, 100.0f, 4, true,  false, true, false, 1, false },
@@ -62,6 +62,11 @@ SquishAudioProcessor::SquishAudioProcessor()
     audioHpParam      = grab ("audio_hp");
     distModeParam     = grab ("dist_mode");
     optoParam         = grab ("opto");
+    modelParam        = grab ("model");
+    ratio76Param      = grab ("ratio76");
+    peakParam         = grab ("peak");
+    hfParam           = grab ("hf");
+    limitParam        = grab ("limit");
 }
 
 juce::AudioProcessorValueTreeState::ParameterLayout
@@ -125,12 +130,34 @@ SquishAudioProcessor::createParameterLayout()
     layout.add (std::make_unique<B> (
         juce::ParameterID { "opto", 1 }, "Opto Release", false));
 
+    // --- model switch and the controls that only exist on some circuits -------
+    layout.add (std::make_unique<C> (
+        juce::ParameterID { "model", 1 }, "Model",
+        juce::StringArray { "76", "2A", "STRESS" }, 2));
+
+    layout.add (std::make_unique<C> (
+        juce::ParameterID { "ratio76", 1 }, "Ratio",
+        juce::StringArray { "4:1", "8:1", "12:1", "20:1", "ALL" }, 0));
+
+    layout.add (std::make_unique<F> (
+        juce::ParameterID { "peak", 1 }, "Peak Reduction",
+        juce::NormalisableRange<float> (0.0f, 10.0f, 0.05f), 5.0f));
+
+    layout.add (std::make_unique<F> (
+        juce::ParameterID { "hf", 1 }, "HF Emphasis",
+        juce::NormalisableRange<float> (0.0f, 10.0f, 0.05f), 3.0f));
+
+    layout.add (std::make_unique<B> (
+        juce::ParameterID { "limit", 1 }, "Limit", false));
+
     return layout;
 }
 
 void SquishAudioProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
 {
     engine.prepare (sampleRate, samplesPerBlock);
+    fetEngine.prepare (sampleRate, 2);
+    optoEngine.prepare (sampleRate, 2);
     setLatencySamples (engine.getLatencyInSamples());
 
     const auto reset = [&] (juce::SmoothedValue<float>& sm, float target, float rampSec = 0.02f)
@@ -144,6 +171,8 @@ void SquishAudioProcessor::prepareToPlay (double sampleRate, int samplesPerBlock
     reset (attackSm,  attackKnobParam->load());
     reset (releaseSm, releaseKnobParam->load());
     reset (mixSm,     mixPctParam->load() / 100.0f);
+    reset (peakSm,    peakParam->load());
+    reset (hfSm,      hfParam->load());
 
     updateEngineKnobs();
     grDisplayDb = 0.0f;
@@ -167,6 +196,8 @@ void SquishAudioProcessor::updateSmoothedValues()
     attackSm.setTargetValue  (attackKnobParam->load());
     releaseSm.setTargetValue (releaseKnobParam->load());
     mixSm.setTargetValue     (mixPctParam->load() / 100.0f);
+    peakSm.setTargetValue    (peakParam->load());
+    hfSm.setTargetValue      (hfParam->load());
 }
 
 void SquishAudioProcessor::updateEngineKnobs()
@@ -200,11 +231,58 @@ void SquishAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
         return; // Host bypass
 
     updateSmoothedValues();
-    updateEngineKnobs();
-    engine.process (buffer);
+
+    const int model = getModel();
+    float raw = 0.0f;
+
+    if (model == (int) squish::Model::fet76)
+    {
+        squish::FetCompressor::Params p;
+        p.inputDb   = (inputSm.getCurrentValue()  - 5.0f) * 4.8f;
+        p.outputDb  = (outputSm.getCurrentValue() - 5.0f) * 4.8f;
+        p.attackMs  = 0.02f * std::pow (40.0f, attackSm.getCurrentValue()  / 10.0f);  // 20 us .. 0.8 ms
+        p.releaseMs = 50.0f  * std::pow (22.0f, releaseSm.getCurrentValue() / 10.0f); // 50 ms .. 1.1 s
+        p.mix       = mixSm.getCurrentValue();
+
+        static const float ratios76[] = { 4.0f, 8.0f, 12.0f, 20.0f, 40.0f };
+        const int ri = juce::jlimit (0, 4, (int) ratio76Param->load());
+        p.ratio      = ratios76[ri];
+        p.allButtons = (ri == 4);
+
+        fetEngine.process (buffer, 2, buffer.getNumSamples(), p);
+        raw = fetEngine.getReductionDb();
+
+        optoActive = false;
+        thd1Percent = 0.0f;
+        thd3Percent = 0.0f;
+    }
+    else if (model == (int) squish::Model::opto2a)
+    {
+        squish::OptoCompressor::Params p;
+        p.peakReduction = peakSm.getCurrentValue() * 10.0f;
+        p.gainDb        = (outputSm.getCurrentValue() - 5.0f) * 4.8f;
+        p.limit         = limitParam->load() > 0.5f;
+        p.hfEmphasis    = hfSm.getCurrentValue() * 10.0f;
+        p.mix           = mixSm.getCurrentValue();
+
+        optoEngine.process (buffer, 2, buffer.getNumSamples(), p);
+        raw = optoEngine.getReductionDb();
+
+        optoActive = true;
+        thd1Percent = 0.0f;
+        thd3Percent = 0.0f;
+    }
+    else
+    {
+        updateEngineKnobs();
+        engine.process (buffer);
+
+        raw = engine.rawGrDb.load();
+        thd1Percent = engine.thd1Percent.load();
+        thd3Percent = engine.thd3Percent.load();
+    }
 
     // Smooth gain reduction meter: instant attack, graceful release
-    const float raw = engine.rawGrDb.load();
     const float shown = grDisplayDb.load();
     const float dt = static_cast<float> (buffer.getNumSamples()) / static_cast<float> (juce::jmax (8000.0, getSampleRate()));
 
@@ -212,8 +290,6 @@ void SquishAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
                     ? juce::jmin (30.0f, shown + (raw - shown) * 0.95f)
                     : juce::jmax (raw, shown - shown * dt * 5.0f);
 
-    thd1Percent = engine.thd1Percent.load();
-    thd3Percent = engine.thd3Percent.load();
 }
 
 int SquishAudioProcessor::getNumPrograms()
@@ -250,6 +326,7 @@ void SquishAudioProcessor::setCurrentProgram (int index)
     setParam ("audio_hp", p.audHp ? 1.0f : 0.0f);
     setParam ("dist_mode", static_cast<float> (p.dist));
     setParam ("opto", p.opto ? 1.0f : 0.0f);
+    setParam ("model", 2.0f);   // presets belong to the STRESS circuit
 }
 
 const juce::String SquishAudioProcessor::getProgramName (int index)

@@ -2,6 +2,9 @@
 #include <juce_audio_utils/juce_audio_utils.h>
 #include <juce_dsp/juce_dsp.h>
 #include "SquishCore.h"
+#include "Models/FetCompressor.h"
+#include "Models/OptoCompressor.h"
+#include "HelpText.h"
 
 class SquishAudioProcessor : public juce::AudioProcessor
 {
@@ -35,6 +38,9 @@ public:
 
     juce::AudioProcessorValueTreeState apvts;
 
+    /** 0 = 76, 1 = 2A, 2 = STRESS. */
+    int getModel() const noexcept { return modelParam != nullptr ? (int) modelParam->load() : 2; }
+
     // Smoothed visual metrics for the editor
     std::atomic<float> grDisplayDb { 0.0f };
     std::atomic<float> thd1Percent { 0.0f };
@@ -59,9 +65,16 @@ private:
     std::atomic<float>* audioHpParam      = nullptr;
     std::atomic<float>* distModeParam     = nullptr;
     std::atomic<float>* optoParam         = nullptr;
+    std::atomic<float>* modelParam        = nullptr;
+    std::atomic<float>* ratio76Param      = nullptr;
+    std::atomic<float>* peakParam         = nullptr;
+    std::atomic<float>* hfParam           = nullptr;
+    std::atomic<float>* limitParam        = nullptr;
 
-    juce::SmoothedValue<float> inputSm, outputSm, attackSm, releaseSm, mixSm;
-    SquishCore engine;
+    juce::SmoothedValue<float> inputSm, outputSm, attackSm, releaseSm, mixSm, peakSm, hfSm;
+    SquishCore engine;                  // STRESS
+    squish::FetCompressor fetEngine;    // 76
+    squish::OptoCompressor optoEngine;  // 2A
     int currentProgramIndex = 0;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (SquishAudioProcessor)
