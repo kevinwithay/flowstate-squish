@@ -67,6 +67,7 @@ SquishAudioProcessor::SquishAudioProcessor()
     peakParam         = grab ("peak");
     hfParam           = grab ("hf");
     limitParam        = grab ("limit");
+    autoGainParam     = grab ("autogain");
 }
 
 juce::AudioProcessorValueTreeState::ParameterLayout
@@ -150,6 +151,9 @@ SquishAudioProcessor::createParameterLayout()
     layout.add (std::make_unique<B> (
         juce::ParameterID { "limit", 1 }, "Limit", false));
 
+    layout.add (std::make_unique<B> (
+        juce::ParameterID { "autogain", 1 }, "Auto Gain", false));
+
     return layout;
 }
 
@@ -173,6 +177,10 @@ void SquishAudioProcessor::prepareToPlay (double sampleRate, int samplesPerBlock
     reset (mixSm,     mixPctParam->load() / 100.0f);
     reset (peakSm,    peakParam->load());
     reset (hfSm,      hfParam->load());
+
+    autoGainSm.reset (sampleRate, 0.15);
+    autoGainSm.setCurrentAndTargetValue (1.0f);
+    inRmsSm = outRmsSm = 0.0f;
 
     updateEngineKnobs();
     grDisplayDb = 0.0f;
@@ -232,6 +240,15 @@ void SquishAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
 
     updateSmoothedValues();
 
+    // Input level for Auto Gain, measured before the circuit touches it.
+    double inSq = 0.0;
+    for (int c = 0; c < buffer.getNumChannels(); ++c)
+    {
+        const auto* d = buffer.getReadPointer (c);
+        for (int i = 0; i < buffer.getNumSamples(); ++i)
+            inSq += (double) d[i] * (double) d[i];
+    }
+
     const int model = getModel();
     float raw = 0.0f;
 
@@ -282,6 +299,41 @@ void SquishAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
         thd3Percent = engine.thd3Percent.load();
     }
 
+    // --- Auto Gain: match the loudness of the output back to the input ---------
+    {
+        double outSq = 0.0;
+        for (int c = 0; c < buffer.getNumChannels(); ++c)
+        {
+            const auto* d = buffer.getReadPointer (c);
+            for (int i = 0; i < buffer.getNumSamples(); ++i)
+                outSq += (double) d[i] * (double) d[i];
+        }
+
+        const double total = (double) juce::jmax (1, buffer.getNumSamples() * buffer.getNumChannels());
+        const float inRms  = std::sqrt ((float) (inSq / total));
+        const float outRms = std::sqrt ((float) (outSq / total));
+
+        const float blockCoef = 1.0f - std::exp (-(float) buffer.getNumSamples()
+                                                 / (float) (juce::jmax (8000.0, getSampleRate()) * 0.3));
+
+        inRmsSm  += (inRms  - inRmsSm)  * blockCoef;
+        outRmsSm += (outRms - outRmsSm) * blockCoef;
+
+        float targetDb = 0.0f;
+        if (autoGainParam->load() > 0.5f && inRmsSm > 1.0e-5f && outRmsSm > 1.0e-5f)
+            targetDb = juce::jlimit (-18.0f, 18.0f,
+                                     20.0f * std::log10 (inRmsSm / outRmsSm));
+
+        autoGainSm.setTargetValue (std::pow (10.0f, targetDb * 0.05f));
+
+        for (int i = 0; i < buffer.getNumSamples(); ++i)
+        {
+            const float g = autoGainSm.getNextValue();
+            for (int c = 0; c < buffer.getNumChannels(); ++c)
+                buffer.getWritePointer (c)[i] *= g;
+        }
+    }
+
     // Smooth gain reduction meter: instant attack, graceful release
     const float shown = grDisplayDb.load();
     const float dt = static_cast<float> (buffer.getNumSamples()) / static_cast<float> (juce::jmax (8000.0, getSampleRate()));
@@ -327,6 +379,7 @@ void SquishAudioProcessor::setCurrentProgram (int index)
     setParam ("dist_mode", static_cast<float> (p.dist));
     setParam ("opto", p.opto ? 1.0f : 0.0f);
     setParam ("model", 2.0f);   // presets belong to the STRESS circuit
+    setParam ("autogain", 0.0f);
 }
 
 const juce::String SquishAudioProcessor::getProgramName (int index)

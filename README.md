@@ -21,6 +21,8 @@ Five controls and a switchboard:
   harmonic saturation.
 - **Link** — stereo linking of the detector.
 - **Mix** — parallel blend, for punch without a second track.
+- **Auto Gain** — matches the output level back to the input, so you can switch it in and out
+  without being fooled by louder-is-better.
 
 Gain reduction is metered across 16 segments, with THD 1 % / 3 % indicators beside it.
 

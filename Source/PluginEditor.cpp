@@ -374,6 +374,7 @@ SquishAudioProcessorEditor::SquishAudioProcessorEditor (SquishAudioProcessor& ap
     makeToggle ("detector_hp",   "HP (86)", detHpBtn);
     makeToggle ("detector_bell", "BELL (6k)", detBellBtn);
     makeToggle ("link",          "LINK", detLinkBtn);
+    makeToggle ("autogain",      "AUTO GAIN", autoGainBtn);
 
     // --- Audio Section ---
     makeToggle ("audio_hp", "HP (80)", audHpBtn);
@@ -406,7 +407,7 @@ SquishAudioProcessorEditor::SquishAudioProcessorEditor (SquishAudioProcessor& ap
     makeToggle ("opto", "OPTO", optoBtn);
 
     // Set size and build static background
-    setSize (840, 350);
+    setSize (840, 392);
     buildBackground (840, 350);
 
     startTimerHz (30);
@@ -606,6 +607,12 @@ void SquishAudioProcessorEditor::buildBackground (int w, int h)
     drawSectionBox (662, 60, 148, 105, "DETECTOR");
     drawSectionBox (662, 173, 148, 105, "AUDIO");
 
+    // Utility strip below the faceplate
+    g.setColour (juce::Colours::black.withAlpha (0.4f));
+    g.drawHorizontalLine (348, 20.0f, static_cast<float> (w) - 20.0f);
+    g.setColour (juce::Colours::white.withAlpha (0.08f));
+    g.drawHorizontalLine (349, 20.0f, static_cast<float> (w) - 20.0f);
+
     // Mix & Opto section label
     g.setFont (juce::FontOptions (10.0f).withStyle ("Bold"));
     g.setColour (kCream);
@@ -717,6 +724,9 @@ void SquishAudioProcessorEditor::resized()
 
     // Mix knob & Opto button in bottom right
     optoBtn->setBounds (672, 306, 56, 26);
+
+    // Auto Gain sits on the strip below the faceplate
+    autoGainBtn->setBounds (662, 356, 148, 24);
 
     // Mix Knob (5th knob)
     knobLabels[4]->setBounds (734, 275, 70, 14);

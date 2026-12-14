@@ -74,6 +74,9 @@ private:
     // Opto Switch
     std::unique_ptr<juce::TextButton> optoBtn;
 
+    // Auto Gain
+    std::unique_ptr<juce::TextButton> autoGainBtn;
+
     // APVTS Attachments
     std::vector<std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment>> sliderAttachments;
     std::vector<std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment>> buttonAttachments;

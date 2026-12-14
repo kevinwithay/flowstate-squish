@@ -70,8 +70,10 @@ private:
     std::atomic<float>* peakParam         = nullptr;
     std::atomic<float>* hfParam           = nullptr;
     std::atomic<float>* limitParam        = nullptr;
+    std::atomic<float>* autoGainParam     = nullptr;
 
-    juce::SmoothedValue<float> inputSm, outputSm, attackSm, releaseSm, mixSm, peakSm, hfSm;
+    juce::SmoothedValue<float> inputSm, outputSm, attackSm, releaseSm, mixSm, peakSm, hfSm, autoGainSm;
+    float inRmsSm = 0.0f, outRmsSm = 0.0f;
     SquishCore engine;                  // STRESS
     squish::FetCompressor fetEngine;    // 76
     squish::OptoCompressor optoEngine;  // 2A

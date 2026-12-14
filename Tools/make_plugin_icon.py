@@ -44,6 +44,23 @@ def draw_mark(img, cx, cy, size, glyph="wave"):
     left = cx - half
     top = cy - half
 
+    if glyph == "hammer":
+        # a hammer flattening a waveform between two peaks
+        def P (x, y):
+            return (cx + (x - 500) * scale, cy + (y - 500) * scale)
+
+        wave = [P (170, 720), P (270, 470), P (370, 720), P (630, 720), P (730, 470), P (830, 720)]
+        d.line (wave, fill=FIELD, width=max(2, round(60 * scale)), joint="curve")
+
+        # head, pressing down onto the flattened middle
+        hx0, hy0 = P (350, 500)
+        hx1, hy1 = P (650, 610)
+        d.rounded_rectangle ([hx0, hy0, hx1, hy1], radius=max(1, round(18 * scale)), fill=FIELD)
+
+        # handle, up to the right
+        d.polygon ([P (606, 548), P (666, 592), P (806, 372), P (746, 328)], fill=FIELD)
+        return
+
     if glyph == "squeeze":
         # a bar being compressed at the waist
         pts = [(455, 250), (545, 250), (507, 500), (545, 750), (455, 750), (493, 500)]
@@ -86,17 +103,16 @@ def main():
     ap.add_argument("out", help="output PNG path")
     ap.add_argument("--size", type=int, default=1024)
     ap.add_argument("--font", default=None, help="Archivo Black TTF")
-    ap.add_argument("--mark", default="wave", choices=["wave", "impact", "squeeze"],
-                    help="wave = SNIPSNIP, impact = BANGBANG, squeeze = SQUISH")
+    ap.add_argument("--mark", default="wave", choices=["wave", "impact", "squeeze", "hammer"],
+                    help="wave = SNIPSNIP, impact = BANGBANG, squeeze/hammer = SQUISH")
     args = ap.parse_args()
 
     hier = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
     if args.font is None:
         candidates = [
+            os.path.join(hier, "Resources", "ArchivoBlack-Regular.ttf"),
             os.path.join(hier, "Brand", "Typography", "ArchivoBlack-Regular.ttf"),
-            os.path.join(hier, "SNIPSNIP", "Resources", "ArchivoBlack-Regular.ttf"),
-            os.path.join(hier, "BANGBANG", "Resources", "ArchivoBlack-Regular.ttf"),
         ]
         args.font = next((c for c in candidates if os.path.exists(c)), candidates[0])
 
