@@ -289,6 +289,8 @@ public:
         return formatter (getValue());
     }
 
+    void setFormatter (std::function<juce::String (double)> f) { formatter = std::move (f); }
+
 private:
     std::function<juce::String (double)> formatter;
     juce::AudioProcessorValueTreeState::SliderAttachment attachment;
@@ -300,6 +302,9 @@ SquishAudioProcessorEditor::SquishAudioProcessorEditor (SquishAudioProcessor& ap
 {
     setResizable (false, false);
     setLookAndFeel (&lookAndFeel);
+
+    addAndMakeVisible (help);
+    addMouseListener (this, true);
 
     // --- Preset Selector ---
     presetBox.setTextWhenNothingSelected ("Preset: Default");
@@ -347,11 +352,59 @@ SquishAudioProcessorEditor::SquishAudioProcessorEditor (SquishAudioProcessor& ap
     makeKnob ("output",  "OUTPUT",  fmtOutputVal);
     makeKnob ("mix",     "MIX",     fmtMixVal);
 
+    const char* knobHelpIds[] = { "input", "attack", "release", "output", "mix" };
+    for (size_t i = 0; i < knobs.size() && i < 5; ++i)
+        knobs[i]->getProperties().set ("helpId", knobHelpIds[i]);
+
+    // --- extra controls for the 2A circuit -----------------------------------
+    auto makeExtraKnob = [this, &ap] (const char* paramID, const juce::String& name,
+                                      std::unique_ptr<FlutedKnob>& k,
+                                      std::unique_ptr<juce::Label>& lbl,
+                                      std::unique_ptr<juce::Label>& val)
+    {
+        lbl = std::make_unique<juce::Label> (name, name);
+        lbl->setFont (juce::FontOptions (12.0f).withStyle ("Bold"));
+        lbl->setColour (juce::Label::textColourId, kCream);
+        lbl->setJustificationType (juce::Justification::centred);
+        addAndMakeVisible (*lbl);
+
+        k = std::make_unique<FlutedKnob> (ap, paramID,
+                                          [] (double v) { return juce::String (v, 1); });
+        k->getProperties().set ("helpId", juce::String (paramID));
+        addAndMakeVisible (*k);
+
+        val = std::make_unique<juce::Label> ("val_" + juce::String (paramID), "");
+        val->setFont (juce::FontOptions (11.0f).withStyle ("Plain"));
+        val->setColour (juce::Label::textColourId, kAmber);
+        val->setJustificationType (juce::Justification::centred);
+        addAndMakeVisible (*val);
+    };
+
+    makeExtraKnob ("peak", "PEAK", peakKnob, peakLabel, peakValue);
+    makeExtraKnob ("hf",   "HF",   hfKnob,   hfLabel,   hfValue);
+
+    // --- model switch ---------------------------------------------------------
+    const char* modelNames[] = { "76", "2A", "STRESS" };
+    for (int i = 0; i < 3; ++i)
+    {
+        auto b = std::make_unique<juce::TextButton> (modelNames[i]);
+        b->setClickingTogglesState (true);
+        b->setRadioGroupId (9001);
+        b->onClick = [this, i]
+        {
+            if (auto* par = processor.apvts.getParameter ("model"))
+                par->setValueNotifyingHost (par->convertTo0to1 ((float) i));
+            applyModel (i, true);
+        };
+        addAndMakeVisible (*b);
+        modelBtns[(size_t) i] = std::move (b);
+    }
+
     // --- Ratio Section ---
     ratioStepButton = std::make_unique<juce::TextButton> ("RATIO");
     ratioStepButton->onClick = [this]
     {
-        int next = (currentRatioIndex + 1) % 8;
+        int next = (currentRatioIndex + 1) % ratioCount();
         selectRatio (next);
     };
     addAndMakeVisible (*ratioStepButton);
@@ -375,11 +428,20 @@ SquishAudioProcessorEditor::SquishAudioProcessorEditor (SquishAudioProcessor& ap
     makeToggle ("detector_bell", "BELL (6k)", detBellBtn);
     makeToggle ("link",          "LINK", detLinkBtn);
     makeToggle ("autogain",      "AUTO GAIN", autoGainBtn);
+    makeToggle ("limit",         "LIMIT", limitBtn);
+    limitBtn->getProperties().set ("helpId", "limit");
+
+    detHpBtn->getProperties().set ("helpId", "detHp");
+    detBellBtn->getProperties().set ("helpId", "detBell");
+    detLinkBtn->getProperties().set ("helpId", "link");
+    autoGainBtn->getProperties().set ("helpId", "autogain");
 
     // --- Audio Section ---
     makeToggle ("audio_hp", "HP (80)", audHpBtn);
+    audHpBtn->getProperties().set ("helpId", "audioHp");
 
     audDist2Btn = std::make_unique<juce::TextButton> ("DIST 2");
+    audDist2Btn->getProperties().set ("helpId", "dist");
     audDist2Btn->setClickingTogglesState (true);
     audDist2Btn->onClick = [this, &ap]
     {
@@ -392,6 +454,7 @@ SquishAudioProcessorEditor::SquishAudioProcessorEditor (SquishAudioProcessor& ap
     addAndMakeVisible (*audDist2Btn);
 
     audDist3Btn = std::make_unique<juce::TextButton> ("DIST 3");
+    audDist3Btn->getProperties().set ("helpId", "dist");
     audDist3Btn->setClickingTogglesState (true);
     audDist3Btn->onClick = [this, &ap]
     {
@@ -407,7 +470,8 @@ SquishAudioProcessorEditor::SquishAudioProcessorEditor (SquishAudioProcessor& ap
     makeToggle ("opto", "OPTO", optoBtn);
 
     // Set size and build static background
-    setSize (840, 392);
+    setSize (840, 430);
+    applyModel (processor.getModel(), true);
     buildBackground (840, 350);
 
     startTimerHz (30);
@@ -421,10 +485,46 @@ SquishAudioProcessorEditor::~SquishAudioProcessorEditor()
 
 void SquishAudioProcessorEditor::selectRatio (int index)
 {
-    currentRatioIndex = juce::jlimit (0, 7, index);
-    if (auto* par = processor.apvts.getParameter ("ratio"))
+    currentRatioIndex = juce::jlimit (0, ratioCount() - 1, index);
+    if (auto* par = processor.apvts.getParameter (appliedModel == 0 ? "ratio76" : "ratio"))
         par->setValueNotifyingHost (par->convertTo0to1 (static_cast<float> (currentRatioIndex)));
     repaint();
+}
+
+void SquishAudioProcessorEditor::showHelpFor (juce::Component* c)
+{
+    if (c == nullptr)
+    {
+        help.hide();
+        helpFor = nullptr;
+        return;
+    }
+
+    const auto id = c->getProperties().getWithDefault ("helpId", juce::String()).toString();
+    if (id.isEmpty())
+    {
+        help.hide();
+        helpFor = nullptr;
+        return;
+    }
+
+    const auto entry = squish::helpFor ((squish::Model) processor.getModel(), id);
+    help.show (entry, getLocalArea (c, c->getLocalBounds()), getLocalBounds());
+    helpFor = c;
+}
+
+void SquishAudioProcessorEditor::mouseEnter (const juce::MouseEvent& e)
+{
+    showHelpFor (e.eventComponent);
+}
+
+void SquishAudioProcessorEditor::mouseExit (const juce::MouseEvent& e)
+{
+    if (e.eventComponent == helpFor)
+    {
+        help.hide();
+        helpFor = nullptr;
+    }
 }
 
 void SquishAudioProcessorEditor::mouseDown (const juce::MouseEvent& e)
@@ -538,13 +638,18 @@ void SquishAudioProcessorEditor::buildBackground (int w, int h)
     g.setColour (kCream.withAlpha (0.9f));
 
     g.drawText ("GAIN REDUCTION (dB)", 205, 8, 360, 13, juce::Justification::centred, false);
-    g.drawText ("DISTORTION", 576, 8, 88, 13, juce::Justification::centred, false);
+
+    if (appliedModel == 2)
+        g.drawText ("DISTORTION", 576, 8, 88, 13, juce::Justification::centred, false);
 
     // 1% and 3% silkscreen labels
     g.setFont (juce::FontOptions (8.5f).withStyle ("Bold"));
     g.setColour (kMutedCol);
-    g.drawText ("1% THD", 574, 22, 40, 10, juce::Justification::centred, false);
-    g.drawText ("3% RED", 620, 22, 40, 10, juce::Justification::centred, false);
+    if (appliedModel == 2)
+    {
+        g.drawText ("1% THD", 574, 22, 40, 10, juce::Justification::centred, false);
+        g.drawText ("3% RED", 620, 22, 40, 10, juce::Justification::centred, false);
+    }
 
     // Silkscreen dial ticks and numbers around 4 main knobs
     const float knobRadius = 37.0f;
@@ -603,9 +708,18 @@ void SquishAudioProcessorEditor::buildBackground (int w, int h)
         g.drawText (title, x + 8, y + 4, bw - 16, 12, juce::Justification::centredLeft, false);
     };
 
-    drawSectionBox (512, 60, 140, 266, "RATIO");
-    drawSectionBox (662, 60, 148, 105, "DETECTOR");
-    drawSectionBox (662, 173, 148, 105, "AUDIO");
+    if (appliedModel != 1)
+        drawSectionBox (512, 60, 140, 266, "RATIO");
+
+    if (appliedModel == 2)
+    {
+        drawSectionBox (662, 60, 148, 105, "DETECTOR");
+        drawSectionBox (662, 173, 148, 105, "AUDIO");
+    }
+    else if (appliedModel == 1)
+    {
+        drawSectionBox (662, 60, 148, 70, "LIMIT");
+    }
 
     // Utility strip below the faceplate
     g.setColour (juce::Colours::black.withAlpha (0.4f));
@@ -616,7 +730,8 @@ void SquishAudioProcessorEditor::buildBackground (int w, int h)
     // Mix & Opto section label
     g.setFont (juce::FontOptions (10.0f).withStyle ("Bold"));
     g.setColour (kCream);
-    g.drawText ("PARALLEL & OPTO", 662, 286, 148, 12, juce::Justification::centredLeft, false);
+    g.drawText (appliedModel == 2 ? "PARALLEL & OPTO" : "OUTPUT", 662, 286, 148, 12,
+                juce::Justification::centredLeft, false);
 }
 
 void SquishAudioProcessorEditor::paint (juce::Graphics& g)
@@ -650,11 +765,18 @@ void SquishAudioProcessorEditor::paint (juce::Graphics& g)
         }
     };
 
-    drawLed (thd1LedBounds, thd1On, kAmber, kAmberGlow);
-    drawLed (thd3LedBounds, thd3On, kDistRed, kDistRedGlow);
+    if (appliedModel == 2)
+    {
+        drawLed (thd1LedBounds, thd1On, kAmber, kAmberGlow);
+        drawLed (thd3LedBounds, thd3On, kDistRed, kDistRedGlow);
+    }
+
+    static const char* stressNames[] = { "1:1", "2:1", "3:1", "4:1", "6:1", "10:1 (OPTO)", "20:1", "NUKE" };
+    static const char* fetNames[]    = { "4:1", "8:1", "12:1", "20:1", "ALL" };
+    const char* const* ratioNames = (appliedModel == 0) ? fetNames : stressNames;
 
     // Paint Ratio LED column
-    for (int i = 0; i < 8; ++i)
+    for (int i = 0; i < ratioCount(); ++i)
     {
         if (i >= static_cast<int> (ratioLedBounds.size())) break;
 
@@ -662,8 +784,10 @@ void SquishAudioProcessorEditor::paint (juce::Graphics& g)
         const bool active = (i == currentRatioIndex);
 
         // LED dot
-        const juce::Colour litColor = (i == 7) ? kDistRed : ((i == 5) ? kAmber : kGreen);
-        const juce::Colour glowColor = (i == 7) ? kDistRedGlow : ((i == 5) ? kAmberGlow : juce::Colour (0xff48ff7b));
+        const bool isRed   = (appliedModel == 0) ? (i == 4) : (i == 7);
+        const bool isAmber = (appliedModel != 0) && (i == 5);
+        const juce::Colour litColor  = isRed ? kDistRed : (isAmber ? kAmber : kGreen);
+        const juce::Colour glowColor = isRed ? kDistRedGlow : (isAmber ? kAmberGlow : juce::Colour (0xff48ff7b));
 
         drawLed (ledR, active, litColor, glowColor);
 
@@ -671,10 +795,80 @@ void SquishAudioProcessorEditor::paint (juce::Graphics& g)
         g.setFont (juce::FontOptions (10.0f).withStyle (active ? "Bold" : "Plain"));
         g.setColour (active ? kCream : kMutedCol);
 
-        juce::String labelStr = kRatioNames[i];
-        if (i == 5) labelStr += " (OPTO)";
-        g.drawText (labelStr, ledR.getRight() + 8, ledR.getY() - 4, 85, 16, juce::Justification::centredLeft, false);
+        g.drawText (ratioNames[i], ledR.getRight() + 8, ledR.getY() - 4, 95, 16,
+                    juce::Justification::centredLeft, false);
     }
+
+    // Model use case, under the switch
+    g.setFont (juce::FontOptions (10.0f).withStyle ("Plain"));
+    g.setColour (kMutedCol);
+    g.drawFittedText (squish::modelUseCase ((squish::Model) appliedModel),
+                      20, 396, 800, 26, juce::Justification::centredLeft, 2);
+}
+
+void SquishAudioProcessorEditor::applyModel (int m, bool force)
+{
+    if (! force && m == appliedModel)
+        return;
+
+    appliedModel = m;
+    const bool is76 = (m == 0), is2a = (m == 1), isStress = (m == 2);
+
+    for (int i = 0; i < 4; ++i)
+    {
+        const bool show = is2a ? (i == 3) : true;
+        knobs[(size_t) i]->setVisible (show);
+        knobLabels[(size_t) i]->setVisible (show);
+        valueLabels[(size_t) i]->setVisible (show);
+    }
+
+    knobLabels[3]->setText (is2a ? "GAIN" : "OUTPUT", juce::dontSendNotification);
+
+    peakKnob->setVisible (is2a);
+    peakLabel->setVisible (is2a);
+    peakValue->setVisible (is2a);
+    hfKnob->setVisible (is2a);
+    hfLabel->setVisible (is2a);
+    hfValue->setVisible (is2a);
+    limitBtn->setVisible (is2a);
+
+    ratioStepButton->setVisible (! is2a);
+    for (auto* b : { detHpBtn.get(), detBellBtn.get(), detLinkBtn.get(),
+                     audHpBtn.get(), audDist2Btn.get(), audDist3Btn.get(), optoBtn.get() })
+        b->setVisible (isStress);
+
+    for (int i = 0; i < 3; ++i)
+        modelBtns[(size_t) i]->setToggleState (i == m, juce::dontSendNotification);
+
+    if (is76)
+    {
+        knobLabels[0]->setText ("INPUT", juce::dontSendNotification);
+        knobLabels[1]->setText ("ATTACK", juce::dontSendNotification);
+        knobLabels[2]->setText ("RELEASE", juce::dontSendNotification);
+
+        // the 76's attack and release live in a much faster range than STRESS's
+        knobs[1]->setFormatter ([] (double v)
+        {
+            const double ms = 0.02 * std::pow (40.0, v / 10.0);
+            return ms < 1.0 ? juce::String (juce::roundToInt (ms * 1000.0)) + " us"
+                            : juce::String (ms, 2) + " ms";
+        });
+
+        knobs[2]->setFormatter ([] (double v)
+        {
+            const double ms = 50.0 * std::pow (22.0, v / 10.0);
+            return juce::String (juce::roundToInt (ms)) + " ms";
+        });
+    }
+    else if (isStress)
+    {
+        knobs[1]->setFormatter (fmtAttackVal);
+        knobs[2]->setFormatter (fmtReleaseVal);
+    }
+
+    buildBackground (getWidth(), getHeight());
+    resized();
+    repaint();
 }
 
 void SquishAudioProcessorEditor::resized()
@@ -703,7 +897,7 @@ void SquishAudioProcessorEditor::resized()
 
     // Ratio column: 8 items inside the RATIO box (512, 60, 140, 266)
     ratioLedBounds.clear();
-    const int ratioStartY = 84;
+    const int ratioStartY = 96;
     const int ratioSpacing = 24;
 
     for (int i = 0; i < 8; ++i)
@@ -713,20 +907,38 @@ void SquishAudioProcessorEditor::resized()
     ratioStepButton->setBounds (522, 285, 120, 24);
 
     // Detector section buttons inside (662, 60, 148, 105)
-    detHpBtn->setBounds (672, 85, 128, 20);
-    detBellBtn->setBounds (672, 110, 128, 20);
-    detLinkBtn->setBounds (672, 135, 128, 20);
+    detHpBtn->setBounds (672, 94, 128, 20);
+    detBellBtn->setBounds (672, 119, 128, 20);
+    detLinkBtn->setBounds (672, 144, 128, 20);
 
     // Audio section buttons inside (662, 173, 148, 105)
-    audHpBtn->setBounds (672, 198, 128, 20);
-    audDist2Btn->setBounds (672, 223, 128, 20);
-    audDist3Btn->setBounds (672, 248, 128, 20);
+    audHpBtn->setBounds (672, 207, 128, 20);
+    audDist2Btn->setBounds (672, 231, 128, 20);
+    audDist3Btn->setBounds (672, 255, 128, 20);
 
     // Mix knob & Opto button in bottom right
     optoBtn->setBounds (672, 306, 56, 26);
+    optoBtn->getProperties().set ("helpId", "opto");
+    ratioStepButton->getProperties().set ("helpId", "ratio");
 
-    // Auto Gain sits on the strip below the faceplate
-    autoGainBtn->setBounds (662, 356, 148, 24);
+    // Model strip and utility row
+    modelBtns[0]->setBounds (20, 362, 68, 26);
+    modelBtns[1]->setBounds (94, 362, 68, 26);
+    modelBtns[2]->setBounds (168, 362, 92, 26);
+    autoGainBtn->setBounds (662, 362, 148, 26);
+
+    if (appliedModel == 1)
+    {
+        peakLabel->setBounds (35, 100, 104, 18);
+        peakKnob->setBounds (45, 135, 84, 84);
+        peakValue->setBounds (30, 230, 114, 16);
+
+        hfLabel->setBounds (190, 100, 104, 18);
+        hfKnob->setBounds (200, 135, 84, 84);
+        hfValue->setBounds (185, 230, 114, 16);
+
+        limitBtn->setBounds (672, 92, 128, 24);
+    }
 
     // Mix Knob (5th knob)
     knobLabels[4]->setBounds (734, 275, 70, 14);
@@ -751,10 +963,13 @@ void SquishAudioProcessorEditor::timerCallback()
         repaint (thd3LedBounds.expanded (4));
     }
 
+    // Follow the model parameter (host automation, presets)
+    applyModel (processor.getModel(), false);
+
     // Update active ratio
-    if (auto* ratioPar = processor.apvts.getRawParameterValue ("ratio"))
+    if (auto* ratioPar = processor.apvts.getRawParameterValue (appliedModel == 0 ? "ratio76" : "ratio"))
     {
-        const int rIdx = juce::jlimit (0, 7, static_cast<int> (ratioPar->load()));
+        const int rIdx = juce::jlimit (0, ratioCount() - 1, static_cast<int> (ratioPar->load()));
         if (rIdx != currentRatioIndex)
         {
             currentRatioIndex = rIdx;
@@ -771,6 +986,12 @@ void SquishAudioProcessorEditor::timerCallback()
     }
 
     // Update knob value readout text
+    if (appliedModel == 1)
+    {
+        peakValue->setText (peakKnob->getFormattedValue(), juce::dontSendNotification);
+        hfValue->setText (hfKnob->getFormattedValue(), juce::dontSendNotification);
+    }
+
     for (size_t i = 0; i < knobs.size() && i < valueLabels.size(); ++i)
     {
         valueLabels[i]->setText (knobs[i]->getFormattedValue(), juce::dontSendNotification);

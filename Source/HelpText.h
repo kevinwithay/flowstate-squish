@@ -80,6 +80,9 @@ inline HelpEntry helpFor (Model m, const juce::String& id)
         return { "Output", "Makeup after compression. Match the bypassed level so you hear the tone change, not the volume change." };
     }
 
+    if (id == "autogain")
+        return { "Auto Gain", "Matches the output level back to the input, so switching the plug-in in and out does not fool you with loudness." };
+
     if (id == "mix")
         return { "Mix", "Blend the compressed signal back against the dry. Halfway is parallel punch without a second track." };
 

@@ -7,6 +7,10 @@ the one to reach for when a part needs attitude rather than just control.
 
 ## What it does
 
+Three circuits in one box — **76** (fast, forward, FET), **2A** (slow, forgiving, opto) and
+**STRESS** (FET speed with an opto release and harmonics). The panel changes to the controls the
+selected circuit actually has.
+
 Five controls and a switchboard:
 
 - **Input** drives the circuit. This is the compression amount and the colour at the same time.

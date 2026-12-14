@@ -1,7 +1,9 @@
 #pragma once
 #include <juce_audio_utils/juce_audio_utils.h>
+#include <array>
 #include <juce_dsp/juce_dsp.h>
 #include "PluginProcessor.h"
+#include "HelpOverlay.h"
 
 //==============================================================================
 class SquishLookAndFeel : public juce::LookAndFeel_V4
@@ -28,6 +30,8 @@ public:
     void paint (juce::Graphics&) override;
     void resized() override;
     void mouseDown (const juce::MouseEvent&) override;
+    void mouseEnter (const juce::MouseEvent&) override;
+    void mouseExit (const juce::MouseEvent&) override;
 
 private:
     class HorizontalGrMeter;
@@ -77,11 +81,25 @@ private:
     // Auto Gain
     std::unique_ptr<juce::TextButton> autoGainBtn;
 
+    // Model switch and the controls only some circuits have
+    std::array<std::unique_ptr<juce::TextButton>, 3> modelBtns;
+    std::unique_ptr<FlutedKnob> peakKnob, hfKnob;
+    std::unique_ptr<juce::Label> peakLabel, peakValue, hfLabel, hfValue;
+    std::unique_ptr<juce::TextButton> limitBtn;
+    int appliedModel = -1;
+
+    void applyModel (int m, bool force);
+    int ratioCount() const { return appliedModel == 1 ? 0 : (appliedModel == 0 ? 5 : 8); }
+
     // APVTS Attachments
     std::vector<std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment>> sliderAttachments;
     std::vector<std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment>> buttonAttachments;
 
     juce::Image panelImage;
+    squish::HelpOverlay help;
+    juce::Component* helpFor = nullptr;
+
+    void showHelpFor (juce::Component* c);
 
     void selectRatio (int index);
 

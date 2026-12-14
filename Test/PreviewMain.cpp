@@ -115,6 +115,9 @@ int main (int argc, char** argv)
               << "  out in range   : " << (outOk ? "yes" : "NO (FAIL)") << std::endl;
 
     // ---------------------------------------------------------------- UI
+    if (argc > 2)
+        setParam ("model", (float) juce::String (argv[2]).getIntValue());
+
     std::unique_ptr<juce::AudioProcessorEditor> ed (processor.createEditor());
     std::cout << "UI: editor pointer = " << (ed != nullptr ? "ok" : "null") << std::endl;
     juce::File outPng = (argc > 1)
