@@ -637,47 +637,25 @@ void SquishAudioProcessorEditor::buildBackground (int w, int h)
     g.setFont (juce::FontOptions (10.0f).withStyle ("Bold"));
     g.setColour (kCream.withAlpha (0.9f));
 
-    g.drawText ("GAIN REDUCTION (dB)", 205, 8, 360, 13, juce::Justification::centred, false);
-
-    if (appliedModel == 2)
-        g.drawText ("DISTORTION", 576, 8, 88, 13, juce::Justification::centred, false);
-
-    // 1% and 3% silkscreen labels
-    g.setFont (juce::FontOptions (8.5f).withStyle ("Bold"));
-    g.setColour (kMutedCol);
-    if (appliedModel == 2)
+    auto drawTicks = [&] (int cx, int cy, float radius)
     {
-        g.drawText ("1% THD", 574, 22, 40, 10, juce::Justification::centred, false);
-        g.drawText ("3% RED", 620, 22, 40, 10, juce::Justification::centred, false);
-    }
-
-    // Silkscreen dial ticks and numbers around 4 main knobs
-    const float knobRadius = 37.0f;
-    const int cellXs[4] = { 45, 155, 265, 375 };
-    const float knobCenterY = 177.0f;
-
-    for (int k = 0; k < 4; ++k)
-    {
-        const float cx = static_cast<float> (cellXs[k] + 42);
-        const float cy = knobCenterY;
-
         for (int i = 0; i <= 10; ++i)
         {
             const float t = static_cast<float> (i) / 10.0f;
-            const float angle = juce::MathConstants<float>::pi * 1.25f + juce::MathConstants<float>::pi * 1.5f * t;
+            const float angle = juce::MathConstants<float>::pi * 1.25f
+                              + juce::MathConstants<float>::pi * 1.5f * t;
 
-            juce::Line<float> tick (cx + std::cos (angle) * (knobRadius + 4.0f),
-                                    cy + std::sin (angle) * (knobRadius + 4.0f),
-                                    cx + std::cos (angle) * (knobRadius + 8.5f),
-                                    cy + std::sin (angle) * (knobRadius + 8.5f));
+            juce::Line<float> tick (cx + std::cos (angle) * (radius + 4.0f),
+                                    cy + std::sin (angle) * (radius + 4.0f),
+                                    cx + std::cos (angle) * (radius + 8.5f),
+                                    cy + std::sin (angle) * (radius + 8.5f));
 
             g.setColour (juce::Colours::white.withAlpha (0.4f));
             g.drawLine (tick, (i == 0 || i == 5 || i == 10) ? 1.5f : 1.0f);
 
-            // Numbers at 0, 2, 4, 6, 8, 10
             if (i % 2 == 0)
             {
-                const float textR = knobRadius + 15.0f;
+                const float textR = radius + 15.0f;
                 const float tx = cx + std::cos (angle) * textR;
                 const float ty = cy + std::sin (angle) * textR;
                 g.setFont (juce::FontOptions (8.5f).withStyle ("Plain"));
@@ -686,52 +664,97 @@ void SquishAudioProcessorEditor::buildBackground (int w, int h)
                             16, 12, juce::Justification::centred, false);
             }
         }
-    }
-
-    // Divider line before right-hand control module
-    g.setColour (juce::Colours::black.withAlpha (0.4f));
-    g.drawVerticalLine (500, 56.0f, static_cast<float> (h) - 20.0f);
-    g.setColour (juce::Colours::white.withAlpha (0.08f));
-    g.drawVerticalLine (501, 56.0f, static_cast<float> (h) - 20.0f);
-
-    // Section frames on right rack
-    auto drawSectionBox = [&] (int x, int y, int bw, int bh, const char* title)
-    {
-        auto r = juce::Rectangle<int> (x, y, bw, bh);
-        g.setColour (juce::Colour (0xff17191e));
-        g.fillRoundedRectangle (r.toFloat(), 4.0f);
-        g.setColour (juce::Colour (0xff313640));
-        g.drawRoundedRectangle (r.toFloat(), 4.0f, 1.0f);
-
-        g.setFont (juce::FontOptions (10.0f).withStyle ("Bold"));
-        g.setColour (kCream);
-        g.drawText (title, x + 8, y + 4, bw - 16, 12, juce::Justification::centredLeft, false);
     };
 
-    if (appliedModel != 1)
-        drawSectionBox (512, 60, 140, 266, "RATIO");
+    auto drawVuWell = [&] (juce::Rectangle<int> r, const char* caption)
+    {
+        g.setFont (juce::FontOptions (9.0f).withStyle ("Bold"));
+        g.setColour (kCream.withAlpha (0.85f));
+        g.drawText (caption, r.getX(), r.getY() - 14, r.getWidth(), 12,
+                    juce::Justification::centred, false);
+
+        g.setColour (juce::Colour (0xff111317));
+        g.fillRoundedRectangle (r.toFloat(), 5.0f);
+        g.setColour (juce::Colour (0xff3a3f49));
+        g.drawRoundedRectangle (r.toFloat(), 5.0f, 1.2f);
+
+        auto c = juce::Point<float> ((float) r.getCentreX(), (float) r.getBottom() - 10.0f);
+        const float R = (float) r.getHeight() * 0.66f;
+
+        juce::Path arc;
+        arc.addCentredArc (c.x, c.y, R, R, 0.0f, -0.92f, 0.92f, true);
+        g.setColour (kCream.withAlpha (0.28f));
+        g.strokePath (arc, juce::PathStrokeType (1.0f));
+
+        for (int i = 0; i <= 10; ++i)
+        {
+            const float a = -0.92f + (1.84f * (float) i / 10.0f);
+            const juce::Line<float> tick (c.x + std::sin (a) * R,
+                                          c.y - std::cos (a) * R,
+                                          c.x + std::sin (a) * (R - (i % 5 == 0 ? 8.0f : 4.0f)),
+                                          c.y - std::cos (a) * (R - (i % 5 == 0 ? 8.0f : 4.0f)));
+            g.setColour (kCream.withAlpha (i % 5 == 0 ? 0.5f : 0.28f));
+            g.drawLine (tick, i % 5 == 0 ? 1.4f : 1.0f);
+        }
+    };
 
     if (appliedModel == 2)
     {
+        g.drawText ("GAIN REDUCTION (dB)", 205, 8, 360, 13, juce::Justification::centred, false);
+        g.drawText ("DISTORTION", 576, 8, 88, 13, juce::Justification::centred, false);
+
+        g.setFont (juce::FontOptions (8.5f).withStyle ("Bold"));
+        g.setColour (kMutedCol);
+        g.drawText ("1% THD", 574, 22, 40, 10, juce::Justification::centred, false);
+        g.drawText ("3% RED", 620, 22, 40, 10, juce::Justification::centred, false);
+
+        for (int k = 0; k < 4; ++k)
+            drawTicks (45 + k * 110 + 42, 177, 37.0f);
+
+        g.setColour (juce::Colours::black.withAlpha (0.4f));
+        g.drawVerticalLine (500, 56.0f, static_cast<float> (h) - 20.0f);
+        g.setColour (juce::Colours::white.withAlpha (0.08f));
+        g.drawVerticalLine (501, 56.0f, static_cast<float> (h) - 20.0f);
+
+        auto drawSectionBox = [&] (int x, int y, int bw, int bh, const char* title)
+        {
+            auto r = juce::Rectangle<int> (x, y, bw, bh);
+            g.setColour (juce::Colour (0xff17191e));
+            g.fillRoundedRectangle (r.toFloat(), 4.0f);
+            g.setColour (juce::Colour (0xff313640));
+            g.drawRoundedRectangle (r.toFloat(), 4.0f, 1.0f);
+
+            g.setFont (juce::FontOptions (10.0f).withStyle ("Bold"));
+            g.setColour (kCream);
+            g.drawText (title, x + 8, y + 4, bw - 16, 12, juce::Justification::centredLeft, false);
+        };
+
+        drawSectionBox (512, 60, 140, 266, "RATIO");
         drawSectionBox (662, 60, 148, 105, "DETECTOR");
         drawSectionBox (662, 173, 148, 105, "AUDIO");
+
+        g.setFont (juce::FontOptions (10.0f).withStyle ("Bold"));
+        g.setColour (kCream);
+        g.drawText ("PARALLEL & OPTO", 662, 286, 148, 12, juce::Justification::centredLeft, false);
     }
-    else if (appliedModel == 1)
+    else if (appliedModel == 0)
     {
-        drawSectionBox (662, 60, 148, 70, "LIMIT");
+        drawVuWell ({ 600, 88, 210, 128 }, "GAIN REDUCTION");
+
+        for (int k = 0; k < 2; ++k)
+            drawTicks (40 + k * 110 + 48, 198, 42.0f);
+        for (int k = 0; k < 2; ++k)
+            drawTicks (300 + k * 95 + 38, 198, 32.0f);
     }
+    else
+    {
+        g.drawText ("LIMIT / COMPRESS", 390, 96, 130, 12, juce::Justification::centredLeft, false);
+        drawVuWell ({ 520, 88, 290, 140 }, "GAIN REDUCTION");
 
-    // Utility strip below the faceplate
-    g.setColour (juce::Colours::black.withAlpha (0.4f));
-    g.drawHorizontalLine (348, 20.0f, static_cast<float> (w) - 20.0f);
-    g.setColour (juce::Colours::white.withAlpha (0.08f));
-    g.drawHorizontalLine (349, 20.0f, static_cast<float> (w) - 20.0f);
-
-    // Mix & Opto section label
-    g.setFont (juce::FontOptions (10.0f).withStyle ("Bold"));
-    g.setColour (kCream);
-    g.drawText (appliedModel == 2 ? "PARALLEL & OPTO" : "OUTPUT", 662, 286, 148, 12,
-                juce::Justification::centredLeft, false);
+        drawTicks (80 + 55, 205, 48.0f);
+        drawTicks (240 + 55, 205, 48.0f);
+        drawTicks (400 + 35, 205, 30.0f);
+    }
 }
 
 void SquishAudioProcessorEditor::paint (juce::Graphics& g)
@@ -764,6 +787,32 @@ void SquishAudioProcessorEditor::paint (juce::Graphics& g)
             g.drawEllipse (r.toFloat(), 0.8f);
         }
     };
+
+    if (appliedModel != 2)
+    {
+        const auto r = (appliedModel == 0) ? juce::Rectangle<int> (600, 88, 210, 128)
+                                           : juce::Rectangle<int> (520, 88, 290, 140);
+
+        const float gr = juce::jlimit (0.0f, 20.0f, processor.grDisplayDb.load());
+        const float t = gr / 20.0f;
+        const float angle = juce::degreesToRadians (-52.0f + 104.0f * t);
+
+        const juce::Point<float> c ((float) r.getCentreX(), (float) r.getBottom() - 10.0f);
+        const float len = (float) r.getHeight() * 0.60f;
+        const juce::Point<float> tip (c.x + std::sin (angle) * len, c.y - std::cos (angle) * len);
+
+        g.setColour (kCream.withAlpha (0.25f));
+        g.drawLine (c.x, c.y, tip.x, tip.y, 3.0f);
+        g.setColour (kDistRed);
+        g.drawLine (c.x, c.y, tip.x, tip.y, 1.6f);
+
+        g.setColour (juce::Colour (0xff0a0b0d));
+        g.fillEllipse (c.x - 4.0f, c.y - 4.0f, 8.0f, 8.0f);
+
+        g.setFont (juce::FontOptions (8.5f).withStyle ("Bold"));
+        g.setColour (kMutedCol);
+        g.drawText ("GR", r.getX() + 8, r.getBottom() - 16, 20, 12, juce::Justification::centredLeft, false);
+    }
 
     if (appliedModel == 2)
     {
@@ -840,6 +889,8 @@ void SquishAudioProcessorEditor::applyModel (int m, bool force)
     for (int i = 0; i < 3; ++i)
         modelBtns[(size_t) i]->setToggleState (i == m, juce::dontSendNotification);
 
+    grMeter->setVisible (isStress);
+
     if (is76)
     {
         knobLabels[0]->setText ("INPUT", juce::dontSendNotification);
@@ -883,28 +934,66 @@ void SquishAudioProcessorEditor::resized()
     thd1LedBounds = juce::Rectangle<int> (590, 33, 8, 8);
     thd3LedBounds = juce::Rectangle<int> (636, 33, 8, 8);
 
-    // 4 Main Knobs (Input, Attack, Release, Output)
-    const int knobW = 84;
-    const int cellXs[4] = { 45, 155, 265, 375 };
-    const int knobY = 135;
-
-    for (int i = 0; i < 4; ++i)
+    // Knobs and the ratio list follow the circuit
+    if (appliedModel == 0)
     {
-        knobLabels[static_cast<size_t> (i)]->setBounds (cellXs[i] - 10, 100, knobW + 20, 18);
-        knobs[static_cast<size_t> (i)]->setBounds (cellXs[i], knobY, knobW, knobW);
-        valueLabels[static_cast<size_t> (i)]->setBounds (cellXs[i] - 15, 230, knobW + 30, 16);
+        // 76: input and output large on the left, attack and release beside them
+        struct P { int idx, x, y, size; };
+        const P pos[] = { { 0, 40, 150, 96 }, { 3, 160, 150, 96 },
+                          { 1, 300, 166, 76 }, { 2, 390, 166, 76 } };
+
+        for (const auto& p : pos)
+        {
+            knobLabels[(size_t) p.idx]->setBounds (p.x - 10, p.y - 24, p.size + 20, 18);
+            knobs[(size_t) p.idx]->setBounds (p.x, p.y, p.size, p.size);
+            valueLabels[(size_t) p.idx]->setBounds (p.x - 15, p.y + p.size + 6, p.size + 30, 16);
+        }
+
+        ratioLedBounds.clear();
+        for (int i = 0; i < 5; ++i)
+            ratioLedBounds.push_back (juce::Rectangle<int> (504, 112 + i * 28, 8, 8));
+
+        ratioStepButton->setBounds (500, 262, 96, 22);
     }
-
-    // Ratio column: 8 items inside the RATIO box (512, 60, 140, 266)
-    ratioLedBounds.clear();
-    const int ratioStartY = 96;
-    const int ratioSpacing = 24;
-
-    for (int i = 0; i < 8; ++i)
+    else if (appliedModel == 1)
     {
-        ratioLedBounds.push_back (juce::Rectangle<int> (524, ratioStartY + i * ratioSpacing, 8, 8));
+        // 2A: peak reduction and gain, a small HF, limit switch
+        peakLabel->setBounds (70, 126, 130, 18);
+        peakKnob->setBounds (80, 150, 110, 110);
+        peakValue->setBounds (65, 266, 140, 16);
+
+        knobLabels[3]->setBounds (230, 126, 130, 18);
+        knobs[3]->setBounds (240, 150, 110, 110);
+        valueLabels[3]->setBounds (225, 266, 140, 16);
+
+        hfLabel->setBounds (390, 144, 90, 18);
+        hfKnob->setBounds (400, 166, 70, 70);
+        hfValue->setBounds (385, 240, 100, 16);
+
+        limitBtn->setBounds (390, 112, 120, 24);
+
+        ratioLedBounds.clear();
+        ratioStepButton->setBounds (0, 0, 0, 0);
     }
-    ratioStepButton->setBounds (522, 285, 120, 24);
+    else
+    {
+        const int knobW = 84;
+        const int cellXs[4] = { 45, 155, 265, 375 };
+        const int knobY = 135;
+
+        for (int i = 0; i < 4; ++i)
+        {
+            knobLabels[(size_t) i]->setBounds (cellXs[i] - 10, 100, knobW + 20, 18);
+            knobs[(size_t) i]->setBounds (cellXs[i], knobY, knobW, knobW);
+            valueLabels[(size_t) i]->setBounds (cellXs[i] - 15, 230, knobW + 30, 16);
+        }
+
+        ratioLedBounds.clear();
+        for (int i = 0; i < 8; ++i)
+            ratioLedBounds.push_back (juce::Rectangle<int> (524, 96 + i * 24, 8, 8));
+
+        ratioStepButton->setBounds (522, 285, 120, 24);
+    }
 
     // Detector section buttons inside (662, 60, 148, 105)
     detHpBtn->setBounds (672, 94, 128, 20);
@@ -926,19 +1015,6 @@ void SquishAudioProcessorEditor::resized()
     modelBtns[1]->setBounds (94, 362, 68, 26);
     modelBtns[2]->setBounds (168, 362, 92, 26);
     autoGainBtn->setBounds (662, 362, 148, 26);
-
-    if (appliedModel == 1)
-    {
-        peakLabel->setBounds (35, 100, 104, 18);
-        peakKnob->setBounds (45, 135, 84, 84);
-        peakValue->setBounds (30, 230, 114, 16);
-
-        hfLabel->setBounds (190, 100, 104, 18);
-        hfKnob->setBounds (200, 135, 84, 84);
-        hfValue->setBounds (185, 230, 114, 16);
-
-        limitBtn->setBounds (672, 92, 128, 24);
-    }
 
     // Mix Knob (5th knob)
     knobLabels[4]->setBounds (734, 275, 70, 14);
