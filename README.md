@@ -24,6 +24,11 @@ Five controls and a switchboard:
 
 Gain reduction is metered across 16 segments, with THD 1 % / 3 % indicators beside it.
 
+## Formats
+
+AU on macOS; VST3 and Standalone on macOS, Windows and Linux. `.github/workflows/build.yml`
+builds all three on every push.
+
 ## Build
 
 Requires CMake 3.22+, Xcode command line tools, and JUCE 8. Clone JUCE into `JUCE/` at the repo

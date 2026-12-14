@@ -29,10 +29,15 @@ endif ()
 add_subdirectory(${JUCE_PATH} JUCE)
 
 # --- plugin -----------------------------------------------------------------
+set(_formats VST3 Standalone)
+if (APPLE)
+    list(APPEND _formats AU)
+endif()
+
 juce_add_plugin(SQUISH
     PLUGIN_MANUFACTURER_CODE FlSt
     PLUGIN_CODE             Sqsh
-    FORMATS                 AU VST3 Standalone
+    FORMATS                 ${_formats}
     PRODUCT_NAME            "SQUISH"
     COMPANY_NAME            "FlowState.Core"
     BUNDLE_ID               com.flowstatedotcore.squish

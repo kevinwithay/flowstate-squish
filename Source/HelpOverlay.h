@@ -30,7 +30,7 @@ public:
         title = entry.title;
         bodyText = entry.body;
 
-        body.setFont (juce::Font (juce::FontOptions ("Helvetica Neue", 11.5f, juce::Font::plain)));
+        body.setFont (juce::Font (juce::FontOptions (juce::Font::getDefaultSansSerifFontName(), 11.5f, juce::Font::plain)));
         body.setColour (juce::Colour (0xff2a2d33));
         body.setText (bodyText);
 
@@ -77,7 +77,7 @@ public:
         g.fillRect (juce::Rectangle<float> (area.getX() + 12.0f, area.getY() + 12.0f, 22.0f, 2.0f));
 
         g.setColour (juce::Colour (0xffede8d8));
-        g.setFont (juce::Font (juce::FontOptions ("Helvetica Neue", 12.5f, juce::Font::bold)));
+        g.setFont (juce::Font (juce::FontOptions (juce::Font::getDefaultSansSerifFontName(), 12.5f, juce::Font::bold)));
         g.drawText (title, 12, 19, getWidth() - 24, 16, juce::Justification::centredLeft, false);
 
         juce::TextLayout layout;
